@@ -37,7 +37,7 @@ function tcpPing(host, port = 80, timeout = 4000) {
       reject(new Error(`Timeout connecting to ${host}:${port}`));
     });
 
-    socket.on("error", () => {
+    socket.on("error", (err) => {
       socket.destroy();
       reject(err);
     });
