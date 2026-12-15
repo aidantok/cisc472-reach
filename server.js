@@ -1,8 +1,6 @@
 const express = require("express");
-const { execFile } = require("child_process");
-const { isIP } = require("net");
+const { isIP, createConnection } = require("net");
 const path = require("path");
-const fs = require("fs");
 
 const app = express();
 app.use(express.urlencoded({ extended: false }));
@@ -21,6 +19,29 @@ function isValidHost(host) {
     label.length <= 63 &&
     /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/.test(label)
   );
+}
+
+function tcpPing(host, port = 80, timeout = 4000) {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const socket = createConnection({ host, port, timeout });
+
+    socket.on("connect", () => {
+      const ms = Date.now() - start;
+      socket.destroy();
+      resolve(`Connected to ${host}:${port} in ${ms}ms`);
+    });
+
+    socket.on("timeout", () => {
+      socket.destroy();
+      reject(new Error(`Timeout connecting to ${host}:${port}`));
+    });
+
+    socket.on("error", () => {
+      socket.destroy();
+      reject(err);
+    });
+  });
 }
 
 function escapeHtml(value) {
@@ -84,7 +105,7 @@ app.get("/", (_req, res) => {
   res.type("html").send(page(null, null));
 });
 
-app.post("/", (req, res) => {
+app.post("/", async (req, res) => {
   const host = String(req.body.host || "").trim();
 
   if (!host) {
@@ -95,11 +116,13 @@ app.post("/", (req, res) => {
     return res.status(400).type("html").send(page("Enter a valid hostname or IP address.", null));
   }
 
-  execFile("ping", ["-c", "1", "-W", "2", host], { timeout: 4000, shell: false }, (err, stdout, stderr) => {
-    const detail = (stdout || stderr || (err && err.message) || "no reply").slice(0, 800);
-    const status = err ? "down" : "up";
-    res.type("html").send(page(null, { host, status, detail }));
-  });
+  try {
+    const detail = await tcpPing(host, 80, 4000);
+    res.type("html").send(page(null, { host, status: "up", detail }));
+  } catch (err) {
+    const detail = (err.message || "no reply").slice(0, 800);
+    res.type("html").send(page(null, { host, status: "down", detail }));
+  }
 });
 
 const port = Number(process.env.PORT || 3000);
